@@ -76,6 +76,9 @@ export function createContextStore(options) {
   const epochs = new Map();
   /** @type {Map<string, Promise<ChatRecord>>} */
   const loads = new Map();
+  /** Resets in progress per chat: loads started during one must wait, never read the old file. */
+  /** @type {Map<string, Promise<void>>} */
+  const resetLocks = new Map();
   /** @type {Map<string, Promise<void>>} */
   const writeChains = new Map();
   /** Writes that have started but not settled yet; flush must await them. */
@@ -191,12 +194,24 @@ export function createContextStore(options) {
     }
 
     const task = (async () => {
-      const loaded = await readRecord(chatId);
-      const record = normalizeRecord(loaded ?? freshRecord(chatId, meta.chatType ?? 'UNKNOWN', now()));
-      if (meta.chatType) record.chatType = meta.chatType;
-      memory.set(chatId, record);
-      evictIfNeeded();
-      return record;
+      for (;;) {
+        // A reset deletes/clears the file while holding its lock: reading now could bring
+        // the pre-reset context back into memory. Wait for it, then read the settled state.
+        const lock = resetLocks.get(chatId);
+        if (lock) {
+          await lock;
+          continue;
+        }
+        const epoch = epochs.get(chatId) ?? 0;
+        const loaded = await readRecord(chatId);
+        // A reset that started or finished during the read invalidates what we loaded.
+        if (resetLocks.has(chatId) || (epochs.get(chatId) ?? 0) !== epoch) continue;
+        const record = normalizeRecord(loaded ?? freshRecord(chatId, meta.chatType ?? 'UNKNOWN', now()));
+        if (meta.chatType) record.chatType = meta.chatType;
+        memory.set(chatId, record);
+        evictIfNeeded();
+        return record;
+      }
     })();
     loads.set(chatId, task);
     try {
@@ -261,36 +276,47 @@ export function createContextStore(options) {
         // start the reset regardless of a failed load
       }
     }
-    // keepMeta on a cold chat must still preserve the settings stored on disk.
-    const loaded = options.keepMeta && !memory.has(chatId) ? await readRecord(chatId) : null;
-    epochs.set(chatId, (epochs.get(chatId) ?? 0) + 1);
-    const timer = timers.get(chatId);
-    if (timer) {
-      clearTimeout(timer);
-      timers.delete(chatId);
-    }
-    dirty.delete(chatId);
-    versions.delete(chatId);
-    const removed = memory.get(chatId) ?? loaded;
-
-    if (options.keepMeta && removed) {
-      removed.messages = [];
-      removed.turns = 0;
-      removed.schemaVersion = 2;
-      removed.updatedAt = now();
-      memory.set(chatId, removed);
-      await persist(removed);
-      return removed;
-    }
-
-    memory.delete(chatId);
+    /** @type {() => void} */
+    let release = () => {};
+    const lock = new Promise((resolve) => {
+      release = /** @type {any} */ (resolve);
+    });
+    resetLocks.set(chatId, lock);
     try {
-      await fsp.unlink(fileFor(chatId));
-    } catch (error) {
-      const code = /** @type {any} */ (error)?.code;
-      if (code !== 'ENOENT') logger?.warn('delete context file failed', { chatId, error });
+      // keepMeta on a cold chat must still preserve the settings stored on disk.
+      const loaded = options.keepMeta && !memory.has(chatId) ? await readRecord(chatId) : null;
+      epochs.set(chatId, (epochs.get(chatId) ?? 0) + 1);
+      const timer = timers.get(chatId);
+      if (timer) {
+        clearTimeout(timer);
+        timers.delete(chatId);
+      }
+      dirty.delete(chatId);
+      versions.delete(chatId);
+      const removed = memory.get(chatId) ?? loaded;
+
+      if (options.keepMeta && removed) {
+        removed.messages = [];
+        removed.turns = 0;
+        removed.schemaVersion = 2;
+        removed.updatedAt = now();
+        memory.set(chatId, removed);
+        await persist(removed);
+        return removed;
+      }
+
+      memory.delete(chatId);
+      try {
+        await fsp.unlink(fileFor(chatId));
+      } catch (error) {
+        const code = /** @type {any} */ (error)?.code;
+        if (code !== 'ENOENT') logger?.warn('delete context file failed', { chatId, error });
+      }
+      return removed;
+    } finally {
+      if (resetLocks.get(chatId) === lock) resetLocks.delete(chatId);
+      release();
     }
-    return removed;
   }
 
   async function flush() {

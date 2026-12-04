@@ -63,6 +63,55 @@ test('reset keepMeta preserves settings when the chat is not cached', async () =
   assert.deepEqual(loaded.meta, { thinking: 'low', model: 'nim' });
 });
 
+test('a read racing a reset never resurrects the old context', async () => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'discord-store-'));
+  const store = createContextStore({ dir, logger: silentLogger, ttlHours: 72, debounceMs: 2 });
+  await store.init();
+  const record = await store.get('reset-race');
+  record.messages.push({ role: 'user', text: 'old secret', ts: 1 });
+  store.touch('reset-race');
+  await store.flush();
+
+  // A cold store sees the old context only on disk.
+  const cold = createContextStore({ dir, logger: silentLogger, ttlHours: 72, debounceMs: 2 });
+  await cold.init();
+
+  const originalUnlink = fsp.unlink;
+  let releaseUnlink = () => {};
+  let unlinkEntered = () => {};
+  const unlinkGate = new Promise((resolve) => {
+    releaseUnlink = resolve;
+  });
+  const entered = new Promise((resolve) => {
+    unlinkEntered = resolve;
+  });
+  fsp.unlink = async (...args) => {
+    unlinkEntered();
+    await unlinkGate;
+    return originalUnlink(...args);
+  };
+
+  try {
+    const resetting = cold.reset('reset-race');
+    // The reset already dropped its in-memory copy but has not deleted the file yet.
+    await entered;
+    const reading = cold.get('reset-race');
+    releaseUnlink();
+    await resetting;
+    const loaded = await reading;
+    assert.equal(
+      loaded.messages.some((message) => message.text === 'old secret'),
+      false,
+      'a load that races the reset must not bring the wiped context back',
+    );
+    await cold.flush();
+    await assert.rejects(() => fsp.stat(cold.fileFor('reset-race')));
+  } finally {
+    fsp.unlink = originalUnlink;
+  }
+  await fsp.rm(dir, { recursive: true, force: true });
+});
+
 test('private messages are never written to disk', async () => {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'discord-store-'));
   const store = createContextStore({ dir, logger: silentLogger, ttlHours: 72, debounceMs: 2 });
