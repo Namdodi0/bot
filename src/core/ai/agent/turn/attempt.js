@@ -1,4 +1,4 @@
-import { SLOW_CALL_WARN_MS, planAttemptBudget, providerTimeout, samplingFor } from '../helpers.js';
+import { SLOW_CALL_WARN_MS, planAttemptBudget, providerTimeout, samplingFor, withTrailingReminder } from '../helpers.js';
 
 /**
  * One turn's LLM attempts: per-attempt budget, slow-call warning, retry loop and llmMs
@@ -54,7 +54,7 @@ export function createAttemptRunner({
       return await llm.chat({
         record,
         alias: target.alias,
-        messages,
+        messages: withTrailingReminder(messages),
         tools: toolDefs.length ? toolDefs : undefined,
         reasoning,
         maxTokens: config.ai.maxTokens,

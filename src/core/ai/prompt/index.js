@@ -1,9 +1,10 @@
 import { wellFormed } from '../../text/format.js';
 import { renderSearchContext, needsTimeContext, timeContextText } from './entries.js';
 import { createPromptRegistry } from './registry.js';
-import { TOOL_GUIDANCE, registerCoreSections } from './sections.js';
+import { TOOL_GUIDANCE, TRAILING_REMINDER, registerCoreSections } from './sections.js';
 
 export { createPromptRegistry } from './registry.js';
+export { TRAILING_REMINDER } from './sections.js';
 
 /**
  * Build the prompt registry for one turn: shared sections + platform sections + tool

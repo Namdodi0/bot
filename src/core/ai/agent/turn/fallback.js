@@ -1,4 +1,4 @@
-import { FALLBACK_MIN_MS, providerTimeout, samplingFor, sleep } from '../helpers.js';
+import { FALLBACK_MIN_MS, providerTimeout, samplingFor, sleep, withTrailingReminder } from '../helpers.js';
 
 /**
  * Last-resort attempt with a DIFFERENT model. Tools are dropped so the call is valid and
@@ -59,7 +59,7 @@ export async function attemptFallback({
       providerLimit > 0 ? (timeLeft > 0 ? Math.min(providerLimit, timeLeft) : providerLimit) : timeLeft;
     try {
       const response = await llm.chatWith(fallbackAlias, {
-        messages: keepVision ? visionMessages() : noToolsMessages(),
+        messages: withTrailingReminder(keepVision ? visionMessages() : noToolsMessages()),
         reasoning: 'none',
         maxTokens: config.ai.maxTokens,
         sampling: samplingFor(config, fallbackEntry?.provider ?? target.provider),

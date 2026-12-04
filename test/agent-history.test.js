@@ -59,7 +59,8 @@ async function setup(t, { chat, search = async () => ({ results: [] }), context 
 }
 
 function question(messages) {
-  return messages.findLast((message) => message.role === 'user').content.replace('Nam: question ', '');
+  const last = messages.findLast((message) => message.role === 'user').content;
+  return String(last).replace('Nam: question ', '').replace(/\n\nReminder[\s\S]*$/, '');
 }
 
 function storedLabels(messages) {
@@ -196,12 +197,14 @@ for (const firstFinished of ['A', 'B']) {
       const next = requests.at(-1);
       assert.equal(next[1].content, 'summary memory');
       assert.ok(next.some((message) => message.content === 'retained search'));
-      assert.deepEqual(
-        next.slice(1).filter((message) => expected.includes(message.content)).map((message) => message.content),
-        expected,
-        'retained messages must not disappear behind the summary in the next request',
-      );
-      assert.equal(next.at(-1).content, 'Nam: question C');
+      const retained = next.slice(1).map((message) => String(message.content));
+      for (const label of expected) {
+        assert.ok(
+          retained.some((content) => content.startsWith(label)),
+          `retained message missing behind the summary: ${label}`,
+        );
+      }
+      assert.match(next.at(-1).content, /^Nam: question C\n\nReminder/);
       assert.equal(summaries.length, 1);
     } finally {
       release.A.resolve();

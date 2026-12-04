@@ -1,4 +1,4 @@
-import { planAttemptBudget, providerTimeout, samplingFor } from '../helpers.js';
+import { planAttemptBudget, providerTimeout, samplingFor, withTrailingReminder } from '../helpers.js';
 
 /**
  * All tool rounds were used: force one final no-tools answer so fetched data is not lost.
@@ -71,11 +71,11 @@ export async function forceFinalAnswer({
     const response = await llm.chat({
       record,
       alias: target.alias,
-      messages: [
+      messages: withTrailingReminder([
         // A vision turn keeps its image blocks: the forced answer must still see the image.
         ...(visionMessages ? visionMessages() : noToolsMessages()),
         { role: 'user', content: 'Answer the user now using the tool results above. Do not call any tools.' },
-      ],
+      ]),
       reasoning: 'none',
       maxTokens: config.ai.maxTokens,
       sampling: samplingFor(config, target.provider),

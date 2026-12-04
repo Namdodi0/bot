@@ -1,3 +1,5 @@
+import { TRAILING_REMINDER } from '../prompt/index.js';
+
 export const DEFAULT_MAX_TOOL_ROUNDS = 3;
 export const TOOL_ROUND_WARN = 20;
 /** Images a single incoming message may contribute to one vision turn. */
@@ -37,6 +39,27 @@ export function planAttemptBudget(input) {
 
 /** @param {number} ms */
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Append the rule reminder to the last user message. A trailing system message is
+ * unreliable: strict chat templates (e.g. Llama 3.x) silently drop non-leading ones.
+ * Copies the list and the touched message, so callers' arrays stay untouched.
+ * @param {any[]} messages
+ */
+export function withTrailingReminder(messages) {
+  const list = [...(messages ?? [])];
+  const index = list.findLastIndex((message) => message?.role === 'user');
+  if (index < 0) {
+    list.push({ role: 'user', content: TRAILING_REMINDER });
+    return list;
+  }
+  const target = list[index];
+  const content = Array.isArray(target.content)
+    ? [...target.content, { type: 'text', text: `\n\n${TRAILING_REMINDER}` }]
+    : `${target.content ?? ''}\n\n${TRAILING_REMINDER}`;
+  list[index] = { ...target, content };
+  return list;
+}
 
 /**
  * Turn a tool-call transcript into messages a fallback model without tools can read.
