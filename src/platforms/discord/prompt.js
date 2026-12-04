@@ -39,9 +39,8 @@ export function registerDiscordPrompt(registry, options = {}) {
     order: SECTION_ORDER.formatting,
     text: [
       '- Markdown works: bold, italic, inline code, code blocks, headings, lists, quotes, links and spoilers.',
-      '- Prose stays plain Markdown: Discord already renders headings, bold, italic, lists and quotes, so never wrap a story, explanation, paragraph or the whole answer in a fenced block or inline code. Fenced blocks are for runnable code; fenced text blocks are for multi-line math derivations.',
-      '- LaTeX is not rendered in normal messages. Never use LaTeX delimiters or commands in a normal answer. Write math in plain text with Unicode operators and symbols; use slash or parenthesised fractions, numbered steps for long solutions, and put multi-line derivations in a fenced text code block with short lines. Use bold for the final result.',
-      '- If the user explicitly asks for LaTeX, keep it inside a fenced code block instead of inline text.',
+      '- Prose stays plain Markdown — never wrap a story, explanation or the whole answer in a fenced block or inline code; fenced blocks are for runnable code, fenced text blocks for multi-line derivations.',
+      '- No LaTeX in normal messages: write math in plain Unicode (slash or parenthesised fractions, numbered steps for long solutions, short lines), put multi-line derivations in a fenced text block, and bold the final result. If the user explicitly asks for LaTeX, keep it inside a fenced code block.',
       '- One message is capped at 4000 characters; anything longer is split automatically.',
       '- Never ping @everyone or @here. Mention a user only when it is genuinely useful.',
     ].join('\n'),
